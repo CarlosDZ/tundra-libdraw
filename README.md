@@ -78,16 +78,17 @@ mono = /usr/share/fonts/terminus/ter-u24n.otb
 mono = /usr/share/fonts/TTF/DejaVuSansMono.ttf
 ```
 
-Each letter comes from the first font that has it, and one that no font has
-is the box of the first. A use in the user's file replaces its list in the
-system's. Tundra's file has `mono`, `ui` and `ui.bold`, for what stands out; a
-program that asks for `ui.bold` takes `ui` when there is no such use. A bitmap font only takes the sizes that are whole multiples of its
-height, each of its pixels a square; a vector font is smoothed in gray and set
-to the size. When the first font is monospaced, every letter takes one cell:
-monospaced vector fonts after it shrink to fit there, and other letters are
-centered on it. A font is monospaced when it says so, or when its printable
-ASCII letters all advance alike, as Noto Sans Mono's do. Text has no kerning
-and no line breaks.
+Each letter comes from the first font that has it, and one that no font has is
+the box of the first. A use in the user's file replaces its list in the
+system's. Tundra's file has `mono` and `mono.bold`, for the terminal, and `ui`
+and `ui.bold`, for what stands out; a program that asks for a bold use takes the
+plain one when there is no such use. A bitmap font only takes the sizes that are
+whole multiples of its height, each of its pixels a square; a vector font is
+smoothed in gray and set to the size. When the first font is monospaced, every
+letter takes one cell: monospaced vector fonts after it shrink to fit there, and
+other letters are centered on it. A font is monospaced when it says so, or when
+its printable ASCII letters all advance alike, as Noto Sans Mono's do. Text has
+no kerning and no line breaks.
 
 The theme comes from `/etc/tundra/theme` and `~/.config/tundra/theme`:
 `color0` to `color15`, the colors of the terminal, and any other name a

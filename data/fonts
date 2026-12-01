@@ -16,6 +16,19 @@ mono = /usr/share/fonts/terminus/ter-u12n.otb
 mono = /usr/share/fonts/TTF/DejaVuSansMono.ttf
 mono = /usr/share/fonts/NerdFonts/ttf/symbols/SymbolsNerdFontMono-Regular.ttf
 
+# Bold in the terminal.
+mono.bold = /usr/share/fonts/terminus/ter-u32b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u28b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u24b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u22b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u20b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u18b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u16b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u14b.otb
+mono.bold = /usr/share/fonts/terminus/ter-u12b.otb
+mono.bold = /usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf
+mono.bold = /usr/share/fonts/NerdFonts/ttf/symbols/SymbolsNerdFontMono-Regular.ttf
+
 ui = /usr/share/fonts/terminus/ter-u32n.otb
 ui = /usr/share/fonts/terminus/ter-u28n.otb
 ui = /usr/share/fonts/terminus/ter-u24n.otb

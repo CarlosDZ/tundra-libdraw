@@ -8,7 +8,7 @@ color0 = 1f2529
 color1 = ff1712
 color2 = 65c55b
 color3 = d2a408
-color4 = 74acfe
+color4 = 5c96ff
 color5 = e57fdd
 color6 = 11c2ca
 color7 = 889196
@@ -21,7 +21,7 @@ color13 = fa9ff2
 color14 = 10dee7
 color15 = e2e6e9
 
-background = 141a1e
+background = 0f1417
 surface = 1f2529
 text = ccd2d6
 dim = 889196
