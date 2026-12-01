@@ -342,6 +342,80 @@ static void test_vector(void) {
 		printf("# DejaVu Sans and Sans Mono are needed in %s\n", TEST_FONT_DIR);
 }
 
+static uint32_t be32(const uint8_t *p) {
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 |
+	       p[3];
+}
+
+static int unfixed_copy(const char *from, const char *to) {
+	static uint8_t buf[1 << 20];
+	FILE *f = fopen(from, "rb");
+	size_t n;
+	int done = 0;
+
+	if (!f)
+		return -1;
+	n = fread(buf, 1, sizeof(buf), f);
+	fclose(f);
+	if (n < 12 || n == sizeof(buf))
+		return -1;
+	for (unsigned i = 0, nt = (unsigned)buf[4] << 8 | buf[5];
+	     i < nt && 12 + 16 * (i + 1) <= n; i++) {
+		const uint8_t *r = buf + 12 + 16 * i;
+		uint32_t off = be32(r + 8);
+
+		if (!memcmp(r, "post", 4) && off + 16 <= n) {
+			memset(buf + off + 12, 0, 4);
+			done |= 1;
+		} else if (!memcmp(r, "hhea", 4) && off + 12 <= n) {
+			unsigned w = ((unsigned)buf[off + 10] << 8 | buf[off + 11]) * 3;
+
+			buf[off + 10] = (uint8_t)(w >> 8);
+			buf[off + 11] = (uint8_t)w;
+			done |= 2;
+		}
+	}
+	if (done != 3 || !(f = fopen(to, "wb")))
+		return -1;
+	done = fwrite(buf, 1, n, f) == n;
+	return fclose(f) || !done ? -1 : 0;
+}
+
+static void test_pitch(void) {
+	static const struct bdf_glyph slim[] = {{' ', SPACE}};
+	struct tdraw_font *f, *g;
+	struct tdraw_font_metrics m = {0}, mono = {0};
+	char from[256], p[128], conf[512];
+
+	snprintf(from, sizeof(from), "%s/DejaVuSansMono.ttf", TEST_FONT_DIR);
+	path_in(p, sizeof(p), "pitch.ttf");
+	CHECK(unfixed_copy(from, p) == 0,
+	      "a copy of DejaVu Sans Mono that does not say it is fixed");
+	snprintf(conf, sizeof(conf), "mono = %s\nui = %s\n", p, from);
+	write_text(sys, "fonts", conf);
+	f = open_sys("mono", 16);
+	g = open_sys("ui", 16);
+	if (f)
+		tdraw_font_metrics(f, &m);
+	if (g)
+		tdraw_font_metrics(g, &mono);
+	CHECK(f && g && m.cell > 0 && m.cell == mono.cell &&
+	          tdraw_text_width(f, "il", 2) == 2 * m.cell,
+	      "a vector font whose letters all advance alike has a cell, "
+	      "though it is not marked fixed");
+	tdraw_font_free(f);
+	tdraw_font_free(g);
+
+	path_in(p, sizeof(p), "slim.bdf");
+	bdf_write(p, 5, 16, 12, slim, 1);
+	sys_fonts("mono = %s/slim.bdf\nmono = %s/pitch.ttf\n");
+	f = open_sys("mono", 16);
+	clear();
+	CHECK(f && text(f, 5, 0, "\xc3\xa9") == 0 && ink_within(5, 0, 10, 16),
+	      "and after another font, its letters fit that cell");
+	tdraw_font_free(f);
+}
+
 static int exact(const char *use, int size) {
 	return font_exact_at(sys, usr, use, size, &err);
 }
@@ -379,6 +453,8 @@ static void cleanup(void) {
 	static const char *names[] = {"big.bdf",
 	                              "small.bdf",
 	                              "many.bdf",
+	                              "slim.bdf",
+	                              "pitch.ttf",
 	                              "sys/fonts",
 	                              "usr/fonts",
 	                              "home/.config/tundra/fonts",
@@ -404,6 +480,7 @@ int main(void) {
 	test_files();
 	test_cache();
 	test_vector();
+	test_pitch();
 	test_exact();
 	cleanup();
 	tdraw_canvas_free(cv);

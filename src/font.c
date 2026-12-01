@@ -2,6 +2,7 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_ADVANCES_H
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -164,22 +165,48 @@ static int vector_line(FT_Face ft, int size) {
 	return 0;
 }
 
+static long ascii_advance(FT_Face ft) {
+	FT_Fixed first = 0, a;
+
+	for (FT_ULong c = ' '; c <= '~'; c++) {
+		FT_UInt gid = FT_Get_Char_Index(ft, c);
+
+		if (!gid || FT_Get_Advance(ft, gid, FT_LOAD_NO_SCALE, &a) ||
+		    (first && a != first))
+			return 0;
+		first = a;
+	}
+	return first;
+}
+
+static long grid_advance(FT_Face ft) {
+	if (FT_IS_FIXED_WIDTH(ft))
+		return ft->max_advance_width;
+	return FT_IS_SCALABLE(ft) ? ascii_advance(ft) : 0;
+}
+
+static int grid_cell(FT_Face ft, long advance) {
+	if (FT_IS_FIXED_WIDTH(ft))
+		return (int)(ft->size->metrics.max_advance / 64);
+	return (int)((FT_MulFix(advance, ft->size->metrics.x_scale) + 32) / 64);
+}
+
 static int vector_fit(FT_Face ft, int up, int down, int cell) {
 	long em = ft->units_per_EM, ppem = TDRAW_FONT_SIZE_MAX;
-	int grid = cell && FT_IS_FIXED_WIDTH(ft);
+	long advance = cell ? grid_advance(ft) : 0;
+	int grid = cell && (FT_IS_FIXED_WIDTH(ft) || advance > 0);
 
 	if (ft->ascender > 0 && up * em / ft->ascender < ppem)
 		ppem = up * em / ft->ascender;
 	if (ft->descender < 0 && down * em / -ft->descender < ppem)
 		ppem = down * em / -ft->descender;
-	if (grid && ft->max_advance_width > 0 &&
-	    cell * em / ft->max_advance_width < ppem)
-		ppem = cell * em / ft->max_advance_width;
+	if (grid && advance > 0 && cell * em / advance < ppem)
+		ppem = cell * em / advance;
 	for (; ppem > 0; ppem--) {
 		if (FT_Set_Pixel_Sizes(ft, 0, (FT_UInt)ppem))
 			return 0;
 		if (metrics_up(ft) <= up && metrics_down(ft) <= down &&
-		    (!grid || ft->size->metrics.max_advance / 64 <= cell))
+		    (!grid || grid_cell(ft, advance) <= cell))
 			return (int)ppem;
 	}
 	return 0;
@@ -210,11 +237,12 @@ static void add_face(struct tdraw_font *f, const char *path, int size) {
 	if (!f->nface) {
 		int s = scale ? scale : 1, up = metrics_up(ft) * s,
 		    down = metrics_down(ft) * s;
+		long advance = grid_advance(ft);
 
 		f->height = size;
 		f->ascent = scale ? up : up + (size - up - down) / 2;
-		f->cell = FT_IS_FIXED_WIDTH(ft)
-		              ? (int)(ft->size->metrics.max_advance / 64) * s
+		f->cell = FT_IS_FIXED_WIDTH(ft) || advance > 0
+		              ? grid_cell(ft, advance) * s
 		              : 0;
 	}
 	f->nface++;
