@@ -230,12 +230,53 @@ static void test_noise(void) {
 	CHECK(bad == 0, "shapes at random, inside and outside the canvas, paint");
 }
 
+static uint32_t whole_px[64 * 48], parts_px[64 * 48];
+
+static int same_rect(float x, float y, float w, float h, float r,
+                     const struct tdraw_pen *pen, int clipped) {
+	struct tdraw_canvas *a = tdraw_canvas_new(whole_px, 64, 48, 64 * 4);
+	struct tdraw_canvas *b = tdraw_canvas_new(parts_px, 64, 48, 64 * 4);
+	int ok = a && b;
+	for (int i = 0; i < 64 * 48; i++)
+		whole_px[i] = parts_px[i] = 0xff102030u;
+	if (ok && clipped) {
+		tdraw_clip(a, 0, 10, 64, 12);
+		tdraw_clip(b, 0, 10, 64, 12);
+	}
+	ok = ok && by_parts(x, y, (double)x + w, (double)y + h, r, pen) &&
+	     rect_whole(a, x, y, (double)x + w, (double)y + h, r, pen) == 0 &&
+	     tdraw_rect(b, x, y, w, h, r, pen) == 0 &&
+	     !memcmp(whole_px, parts_px, sizeof(whole_px));
+	tdraw_canvas_free(a);
+	tdraw_canvas_free(b);
+	return ok;
+}
+
+static void test_parts(void) {
+	struct tdraw_pen fill = {0xff5c96ff, 0, 1}, half = {0x803e494f, 0, 1};
+	struct tdraw_pen line = {0xff3e494f, 1, 1}, thick = {0xc0a0c6ff, 2, 1};
+	CHECK(same_rect(4, 3, 50, 30, 7, &fill, 0) &&
+	          same_rect(4, 3, 50, 30, 6.5f, &fill, 0) &&
+	          same_rect(4, 3, 50, 30, 9, &half, 0),
+	      "a round rectangle on whole pixels fills in parts as in one piece");
+	CHECK(same_rect(4.5f, 3.5f, 50, 30, 7, &line, 0) &&
+	          same_rect(5, 4, 50, 30, 6, &thick, 0),
+	      "and its line too");
+	CHECK(same_rect(4, 3, 50, 30, 7, &fill, 1) &&
+	          same_rect(4.5f, 3.5f, 50, 30, 7, &line, 1),
+	      "also under a clip");
+	CHECK(!by_parts(4.5, 3, 54.5, 33, 7, &fill) &&
+	          !by_parts(4, 3, 54, 33, 0, &fill),
+	      "off whole pixels or without radius it is drawn in one piece");
+}
+
 int main(void) {
 	test_canvas();
 	test_fill();
 	test_shapes();
 	test_usage();
 	test_noise();
+	test_parts();
 	tdraw_canvas_free(cv);
 	return test_summary();
 }

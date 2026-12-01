@@ -372,11 +372,84 @@ TDRAW_API int tdraw_line(struct tdraw_canvas *c, float x0, float y0, float x1,
 	return draw(c, &pa, 0, p);
 }
 
+static int whole(double v) { return v == floor(v); }
+
+static int apart(const struct pt *a, double x, double y) {
+	return fabs(a->x - x) > 1e-9 || fabs(a->y - y) > 1e-9;
+}
+
+static int corner(struct tdraw_canvas *c, double cx, double cy, double r,
+                  double a, const struct pt *ends, const struct tdraw_pen *p) {
+	struct path pa = {0};
+	double b = a + 0.5 * PI;
+	int bad = new_contour(&pa) < 0 ||
+	          (apart(&ends[0], cx + r * cos(a), cy + r * sin(a)) &&
+	           add_point(&pa, ends[0].x, ends[0].y) < 0) ||
+	          add_arc(&pa, cx, cy, r, r, a, b, 2) < 0 ||
+	          (apart(&ends[1], cx + r * cos(b), cy + r * sin(b)) &&
+	           add_point(&pa, ends[1].x, ends[1].y) < 0) ||
+	          (p->width == 0 && add_point(&pa, ends[2].x, ends[2].y) < 0);
+
+	if (bad) {
+		free(pa.p);
+		free(pa.start);
+		return TDRAW_NOMEM;
+	}
+	return draw(c, &pa, p->width == 0, p);
+}
+
+static int rect_parts(struct tdraw_canvas *c, double x, double y, double x1,
+                      double y1, double r, const struct tdraw_pen *p) {
+	double hw = p->width / 2, l = ceil(x + r + hw) + 1;
+	double rr = floor(x1 - r - hw) - 1, t = ceil(y + r + hw) + 1;
+	double b = floor(y1 - r - hw) - 1;
+	struct pt ends[4][3] = {
+	    {{x, t - hw}, {l - hw, y}, {l, t}},
+	    {{rr + hw, y}, {x1, t - hw}, {rr, t}},
+	    {{x1, b + hw}, {rr + hw, y1}, {rr, b}},
+	    {{l - hw, y1}, {x, b + hw}, {l, b}},
+	};
+	double cx[4] = {x + r, x1 - r, x1 - r, x + r};
+	double cy[4] = {y + r, y + r, y1 - r, y1 - r};
+	int e = 0;
+
+	if (p->width == 0) {
+		e |= tdraw_fill(c, (int)x, (int)t, (int)(x1 - x), (int)(b - t),
+		                p->color);
+		e |= tdraw_fill(c, (int)l, (int)y, (int)(rr - l), (int)(t - y),
+		                p->color);
+		e |= tdraw_fill(c, (int)l, (int)b, (int)(rr - l), (int)(y1 - b),
+		                p->color);
+	} else {
+		int lw = (int)p->width;
+		e |= tdraw_fill(c, (int)l, (int)(y - hw), (int)(rr - l), lw, p->color);
+		e |= tdraw_fill(c, (int)l, (int)(y1 - hw), (int)(rr - l), lw, p->color);
+		e |= tdraw_fill(c, (int)(x - hw), (int)t, lw, (int)(b - t), p->color);
+		e |= tdraw_fill(c, (int)(x1 - hw), (int)t, lw, (int)(b - t), p->color);
+	}
+	double from[4] = {PI, 1.5 * PI, 0, 0.5 * PI};
+	for (int i = 0; i < 4 && !e; i++)
+		e |= corner(c, cx[i], cy[i], r, from[i], ends[i], p);
+	return e ? TDRAW_NOMEM : 0;
+}
+
+static int by_parts(double x, double y, double x1, double y1, double r,
+                    const struct tdraw_pen *p) {
+	double hw = p->width / 2;
+
+	if (!p->smooth || r <= 0 || !whole(p->width) || p->width > r ||
+	    !whole(x - hw) || !whole(y - hw) || !whole(x1 - hw) || !whole(y1 - hw))
+		return 0;
+	return ceil(x + r + hw) + 1 <= floor(x1 - r - hw) - 1 &&
+	       ceil(y + r + hw) + 1 <= floor(y1 - r - hw) - 1;
+}
+
+static int rect_whole(struct tdraw_canvas *c, double x, double y, double x1,
+                      double y1, double r, const struct tdraw_pen *p);
+
 TDRAW_API int tdraw_rect(struct tdraw_canvas *c, float x, float y, float w,
                          float h, float radius, const struct tdraw_pen *p) {
-	struct path pa = {0};
 	double r = radius, x1 = (double)x + w, y1 = (double)y + h;
-	int bad;
 
 	if (!pen_ok(p) || !coord_ok(x) || !coord_ok(y) || !coord_ok(x1) ||
 	    !coord_ok(y1) || !(w >= 0) || !(h >= 0) || !coord_ok(radius) ||
@@ -386,6 +459,18 @@ TDRAW_API int tdraw_rect(struct tdraw_canvas *c, float x, float y, float w,
 		r = w / 2.0;
 	if (r > h / 2.0)
 		r = h / 2.0;
+	if (!(p->color >> 24))
+		return 0;
+	if (by_parts(x, y, x1, y1, r, p))
+		return rect_parts(c, x, y, x1, y1, r, p);
+	return rect_whole(c, x, y, x1, y1, r, p);
+}
+
+static int rect_whole(struct tdraw_canvas *c, double x, double y, double x1,
+                      double y1, double r, const struct tdraw_pen *p) {
+	struct path pa = {0};
+	int bad;
+
 	if (r <= 0)
 		bad = new_contour(&pa) < 0 || add_point(&pa, x, y) < 0 ||
 		      add_point(&pa, x1, y) < 0 || add_point(&pa, x1, y1) < 0 ||

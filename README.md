@@ -38,7 +38,7 @@ place, always over what is there. Colors are `0xAARRGGBB`, not premultiplied.
 | `tdraw_clip`, `tdraw_unclip` | Paint only inside a rectangle, or everywhere again |
 | `tdraw_fill` | A rectangle of whole pixels: the fastest shape |
 | `tdraw_line`, `tdraw_polyline` | Lines in any direction; their ends stretch half their width |
-| `tdraw_rect` | A rectangle, its corners rounded with a radius |
+| `tdraw_rect` | A rectangle, its corners rounded with a radius; on whole pixels, nearly as fast as `tdraw_fill` |
 | `tdraw_ellipse`, `tdraw_arc` | Ellipses and arcs; a filled arc is a slice. Angles in degrees, clockwise from the right |
 | `tdraw_polygon` | Any closed outline; filled by the nonzero rule |
 | `tdraw_image_decode`, `tdraw_image_size`, `tdraw_image_free` | A PNG or a JPEG, from bytes of the caller, decoded once into premultiplied ARGB |
