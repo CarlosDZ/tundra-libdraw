@@ -44,6 +44,8 @@ place, always over what is there. Colors are `0xAARRGGBB`, not premultiplied.
 | `tdraw_image_decode`, `tdraw_image_size`, `tdraw_image_free` | A PNG or a JPEG, from bytes of the caller, decoded once into premultiplied ARGB |
 | `tdraw_image` | An image at a whole scale, 1 to 64, each of its pixels a square: for pixel art and icons |
 | `tdraw_image_fit` | An image stretched to a rectangle, smoothed: for photos |
+| `tdraw_image_pixels` | The pixels of a decoded image, premultiplied ARGB, row after row |
+| `tdraw_pixels` | Pixels of the caller, premultiplied ARGB, stretched to a rectangle: each pixel a block, or smoothed |
 | `tdraw_capture` | A rectangle of the canvas as a PNG, compressed at zlib's fastest level |
 | `tdraw_font_open`, `tdraw_font_free` | The fonts of a use, such as `mono` or `ui`, at a line height in pixels |
 | `tdraw_font_exact` | The largest line, up to a size, that the fonts of a use draw to the pixel |

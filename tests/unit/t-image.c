@@ -100,6 +100,39 @@ static void test_fit(void) {
 	tdraw_image_free(im);
 }
 
+static void test_pixels(void) {
+	static const uint32_t src[4] = {0xffff0000, 0xff00ff00, 0xff0000ff,
+	                                0x80000000};
+	int mixed = 0;
+
+	memset(px, 0, sizeof(px));
+	CHECK(tdraw_pixels(cv, src, 2, 2, 8, 1, 1, 6, 6, 0) == 0 &&
+	          at(1, 1) == 0xffff0000 && at(3, 3) == 0xffff0000 &&
+	          at(4, 1) == 0xff00ff00 && at(6, 3) == 0xff00ff00 &&
+	          at(1, 4) == 0xff0000ff && at(6, 6) == 0x80000000 && !at(7, 7) &&
+	          !at(0, 0),
+	      "pixels of the caller, each a block when not smoothed");
+	memset(px, 0, sizeof(px));
+	tdraw_pixels(cv, src, 2, 2, 8, 0, 0, 8, 8, 1);
+	for (int x = 0; x < 8; x++)
+		mixed += at(x, 0) != 0xffff0000 && at(x, 0) != 0xff00ff00;
+	CHECK(at(0, 0) == 0xffff0000 && at(7, 0) == 0xff00ff00 && mixed > 0,
+	      "or smoothed in between");
+	memset(px, 0, sizeof(px));
+	tdraw_fill(cv, 0, 0, W, H, 0xff0000ff);
+	tdraw_pixels(cv, src + 3, 1, 1, 4, 0, 0, 2, 2, 0);
+	CHECK(near(at(0, 0), 0xff00007f, 1),
+	      "composited over what is there, as premultiplied");
+	CHECK(tdraw_pixels(cv, src, 2, 2, 4, 0, 0, 2, 2, 0) == TDRAW_USAGE &&
+	          tdraw_pixels(cv, NULL, 2, 2, 8, 0, 0, 2, 2, 0) == TDRAW_USAGE &&
+	          tdraw_pixels(cv, src, 2, 2, 8, 0, 0, 0, 2, 0) == TDRAW_USAGE,
+	      "a short stride, no pixels or no size are refused");
+	struct tdraw_image *im = tdraw_image_decode(png, png_len, &err);
+	CHECK(im && tdraw_image_pixels(im)[1] == 0xff00ff00,
+	      "the pixels of a decoded image, to draw elsewhere");
+	tdraw_image_free(im);
+}
+
 static void test_jpeg(void) {
 	struct tdraw_image *im = tdraw_image_decode(jpg, jpg_len, &err);
 	int w = 0, h = 0;
@@ -252,6 +285,7 @@ int main(void) {
 	make_png();
 	make_jpeg();
 	test_png();
+	test_pixels();
 	test_fit();
 	test_jpeg();
 	test_capture();

@@ -58,6 +58,11 @@ int tdraw_image(struct tdraw_canvas *c, const struct tdraw_image *im, int x,
 int tdraw_image_fit(struct tdraw_canvas *c, const struct tdraw_image *im, int x,
                     int y, int w, int h);
 
+const uint32_t *tdraw_image_pixels(const struct tdraw_image *im);
+
+int tdraw_pixels(struct tdraw_canvas *c, const uint32_t *px, int w, int h,
+                 int stride, int x, int y, int dw, int dh, int smooth);
+
 int tdraw_capture(struct tdraw_canvas *c, int x, int y, int w, int h,
                   void **png, size_t *len);
 

@@ -21,8 +21,10 @@ tdraw_image
 tdraw_image_decode
 tdraw_image_fit
 tdraw_image_free
+tdraw_image_pixels
 tdraw_image_size
 tdraw_line
+tdraw_pixels
 tdraw_polygon
 tdraw_polyline
 tdraw_rect

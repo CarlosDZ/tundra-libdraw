@@ -41,6 +41,10 @@ TDRAW_API void tdraw_image_free(struct tdraw_image *im) {
 	free(im);
 }
 
+TDRAW_API const uint32_t *tdraw_image_pixels(const struct tdraw_image *im) {
+	return im->px;
+}
+
 static pixman_image_t *source(const struct tdraw_image *im) {
 	return pixman_image_create_bits(PIXMAN_a8r8g8b8, im->w, im->h, im->px,
 	                                im->w * 4);
@@ -82,6 +86,31 @@ TDRAW_API int tdraw_image_fit(struct tdraw_canvas *c,
 	pixman_image_set_repeat(src, PIXMAN_REPEAT_PAD);
 	pixman_image_composite32(PIXMAN_OP_OVER, src, NULL, c->img, 0, 0, 0, 0, x,
 	                         y, w, h);
+	pixman_image_unref(src);
+	return 0;
+}
+
+TDRAW_API int tdraw_pixels(struct tdraw_canvas *c, const uint32_t *px, int w,
+                           int h, int stride, int x, int y, int dw, int dh,
+                           int smooth) {
+	pixman_image_t *src;
+	pixman_transform_t t;
+
+	if (!px || w < 1 || h < 1 || stride < w * 4 || stride % 4 || dw < 1 ||
+	    dh < 1 || !span_ok(x, dw) || !span_ok(y, dh))
+		return TDRAW_USAGE;
+	src =
+	    pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, (uint32_t *)px, stride);
+	if (!src)
+		return TDRAW_NOMEM;
+	pixman_transform_init_scale(&t, pixman_double_to_fixed((double)w / dw),
+	                            pixman_double_to_fixed((double)h / dh));
+	pixman_image_set_transform(src, &t);
+	pixman_image_set_filter(
+	    src, smooth ? PIXMAN_FILTER_BILINEAR : PIXMAN_FILTER_NEAREST, NULL, 0);
+	pixman_image_set_repeat(src, PIXMAN_REPEAT_PAD);
+	pixman_image_composite32(PIXMAN_OP_OVER, src, NULL, c->img, 0, 0, 0, 0, x,
+	                         y, dw, dh);
 	pixman_image_unref(src);
 	return 0;
 }
