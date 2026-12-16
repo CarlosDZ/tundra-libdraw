@@ -72,6 +72,14 @@ struct tdraw_font;
 #define TDRAW_TEXT_MAX 65536
 
 struct tdraw_font *tdraw_font_open(const char *use, int size, const char **err);
+
+struct tdraw_font_face {
+	const void *data;
+	size_t len;
+};
+
+struct tdraw_font *tdraw_font_mem(const struct tdraw_font_face *faces, int n,
+                                  int size, const char **err);
 void tdraw_font_free(struct tdraw_font *f);
 
 int tdraw_font_exact(const char *use, int size, const char **err);

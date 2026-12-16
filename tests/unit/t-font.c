@@ -342,6 +342,75 @@ static void test_vector(void) {
 		printf("# DejaVu Sans and Sans Mono are needed in %s\n", TEST_FONT_DIR);
 }
 
+static void *slurp(const char *path, size_t *len) {
+	char e[DRAW_ERR_MAX], *buf;
+
+	if (draw_read_file(path, FONT_FILE_MAX, &buf, len, e))
+		return NULL;
+	return buf;
+}
+
+static void test_memory(void) {
+	static uint32_t by_file[W * H];
+	char conf[512], path[256], bdf[128];
+	struct tdraw_font_face face[2] = {{0}}, many[FACES_MAX + 1];
+	struct tdraw_font *f, *g;
+	size_t len, blen;
+	void *mono, *big;
+
+	snprintf(path, sizeof(path), "%s/DejaVuSansMono.ttf", TEST_FONT_DIR);
+	path_in(bdf, sizeof(bdf), "big.bdf");
+	mono = slurp(path, &len);
+	big = slurp(bdf, &blen);
+	snprintf(conf, sizeof(conf), "mono = %s\nmono = %s\n", bdf, path);
+	write_text(sys, "fonts", conf);
+	f = open_sys("mono", 16);
+	clear();
+	if (f)
+		text(f, 0, 0, "A\xc3\xa9");
+	memcpy(by_file, px, sizeof(px));
+	face[0] = (struct tdraw_font_face){big, blen};
+	face[1] = (struct tdraw_font_face){mono, len};
+	g = tdraw_font_mem(face, 2, 16, &err);
+	clear();
+	CHECK(f && g && metrics_are(g, 16, 12, 8) &&
+	          text(g, 0, 0, "A\xc3\xa9") == 0 &&
+	          !memcmp(px, by_file, sizeof(px)),
+	      "the faces of a use, given in memory, draw as from their files");
+	tdraw_font_free(f);
+	tdraw_font_free(g);
+
+	g = tdraw_font_mem(face + 1, 1, 20, NULL);
+	CHECK(metrics_are(g, 20, g ? g->ascent : 0, g ? g->cell : 0) &&
+	          g->cell > 5 && tdraw_text_width(g, "ab", 2) == 2 * g->cell,
+	      "a vector face alone, in memory, has its cell");
+	tdraw_font_free(g);
+
+	for (int i = 0; i <= FACES_MAX; i++)
+		many[i] = face[1];
+	face[0] = (struct tdraw_font_face){"not a font", 10};
+	CHECK(!tdraw_font_mem(NULL, 1, 16, &err) &&
+	          !tdraw_font_mem(face + 1, 0, 16, &err) &&
+	          !tdraw_font_mem(many, FACES_MAX + 1, 16, &err) &&
+	          !strcmp(err, "1 to 32 faces"),
+	      "a font in memory needs 1 to 32 faces");
+	CHECK(!tdraw_font_mem(face + 1, 1, 0, &err) &&
+	          !strcmp(err, "a size of 1 to 256 pixels") &&
+	          !tdraw_font_mem(face + 1, 1, 257, &err),
+	      "and a size of 1 to 256 pixels");
+	face[1].len = 0;
+	CHECK(!tdraw_font_mem(face + 1, 1, 16, &err) &&
+	          !strcmp(err, "face 0: no data, or more than 64 MiB"),
+	      "a face without bytes is refused");
+	CHECK(!tdraw_font_mem(face, 1, 16, &err) &&
+	          !strcmp(err, "no font for the faces given fits 16 pixels"),
+	      "bytes that are not a font make no font");
+	free(mono);
+	free(big);
+	if (!mono)
+		printf("# DejaVu Sans Mono is needed in %s\n", TEST_FONT_DIR);
+}
+
 static uint32_t be32(const uint8_t *p) {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 |
 	       p[3];
@@ -480,6 +549,7 @@ int main(void) {
 	test_files();
 	test_cache();
 	test_vector();
+	test_memory();
 	test_pitch();
 	test_exact();
 	cleanup();

@@ -48,6 +48,7 @@ place, always over what is there. Colors are `0xAARRGGBB`, not premultiplied.
 | `tdraw_pixels` | Pixels of the caller, premultiplied ARGB, stretched to a rectangle: each pixel a block, or smoothed |
 | `tdraw_capture` | A rectangle of the canvas as a PNG, compressed at zlib's fastest level |
 | `tdraw_font_open`, `tdraw_font_free` | The fonts of a use, such as `mono` or `ui`, at a line height in pixels |
+| `tdraw_font_mem` | Fonts the program carries, from their bytes in order, which outlive the font |
 | `tdraw_font_exact` | The largest line, up to a size, that the fonts of a use draw to the pixel |
 | `tdraw_font_metrics` | Height of the line, ascent to the baseline, and the cell when the font is monospaced |
 | `tdraw_text`, `tdraw_text_width` | A line of UTF-8 from its top left corner, and its width |
@@ -80,8 +81,9 @@ mono = /usr/share/fonts/terminus/ter-u24n.otb
 mono = /usr/share/fonts/TTF/DejaVuSansMono.ttf
 ```
 
-Each letter comes from the first font that has it, and one that no font has is
-the box of the first. A use in the user's file replaces its list in the
+A program that carries its fonts, such as one built for Windows, passes their
+bytes to `tdraw_font_mem` in the same order. Each letter comes from the first
+font that has it, and one that no font has is the box of the first. A use in the user's file replaces its list in the
 system's. Tundra's file has `mono` and `mono.bold`, for the terminal, and `ui`
 and `ui.bold`, for what stands out; a program that asks for a bold use takes the
 plain one when there is no such use. A bitmap font only takes the sizes that are
@@ -155,6 +157,14 @@ source frame by frame and woken years late, and images and pixel art at every
 scale from 1 to 64, flipped or not, to the end of the coordinates.
 
 The soname changes when a released function or struct does.
+
+## Windows
+
+The sources build with MinGW-w64, compiled into a program with pixman,
+FreeType, zlib, tundra-libconf and tundra-libtoa. There is no system file: the
+fonts file and the theme come from `%APPDATA%\tundra`, a font in the fonts file
+is a path such as `C:\Fonts\x.ttf`, paths are UTF-8, and `tdraw_theme_fd` is
+-1, so the theme is loaded when the program chooses.
 
 ## License
 

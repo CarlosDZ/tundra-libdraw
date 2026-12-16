@@ -5,7 +5,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef _WIN32
+#define TDRAW_API
+#define DRAW_SEP '\\'
+#define DRAW_SYS_DIR NULL
+#else
 #define TDRAW_API __attribute__((visibility("default")))
+#define DRAW_SEP '/'
+#define DRAW_SYS_DIR TDRAW_CONF_DIR
+#endif
 
 #define TDRAW_NOMEM -1
 #define TDRAW_USAGE -2
@@ -15,7 +23,11 @@ const char *draw_decode(const uint8_t *data, size_t len, uint32_t **px, int *w,
 
 #define DRAW_ERR_MAX 320
 
+int draw_absolute(const char *path);
 int draw_user_dir(char *buf, size_t n);
+
+int draw_read_file(const char *path, size_t max, char **text, size_t *len,
+                   char err[DRAW_ERR_MAX]);
 
 int draw_read_conf(const char *dir, const char *name, char **text, size_t *len,
                    char err[DRAW_ERR_MAX]);

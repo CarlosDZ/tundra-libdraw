@@ -17,10 +17,19 @@
 
 enum { UNKNOWN, INK, BLANK };
 
+#define FONT_FILE_MAX (64u << 20)
+
 struct face {
 	FT_Face ft;
 	int scale;
 	FT_Int32 load;
+	void *own;
+};
+
+struct source {
+	const char *path;
+	const void *data;
+	size_t len;
 };
 
 struct slot {
@@ -80,7 +89,7 @@ static int fonts_parse(const char *where, const char *text, size_t len,
 	for (int i = 0; i < g->n; i++) {
 		const struct tconf_item *it = &g->items[i];
 
-		if (it->value[0] != '/') {
+		if (!draw_absolute(it->value)) {
 			snprintf(err, DRAW_ERR_MAX, "%.200s:%d: not an absolute path",
 			         where, it->line);
 			goto out;
@@ -115,7 +124,7 @@ static int fonts_list(const char *sysdir, const char *usrdir, const char *use,
 			return -1;
 		if (!text)
 			continue;
-		snprintf(where, sizeof(where), "%s/fonts", dir[d]);
+		snprintf(where, sizeof(where), "%s%cfonts", dir[d], DRAW_SEP);
 		r = fonts_parse(where, text, len, use, path, n, err);
 		free(text);
 		if (r)
@@ -212,12 +221,44 @@ static int vector_fit(FT_Face ft, int up, int down, int cell) {
 	return 0;
 }
 
-static void add_face(struct tdraw_font *f, const char *path, int size) {
+static int face_new(FT_Library lib, const struct source *src, FT_Face *ft,
+                    void **own) {
+	*own = NULL;
+	if (src->data)
+		return FT_New_Memory_Face(lib, src->data, (FT_Long)src->len, 0, ft) ? -1
+		                                                                    : 0;
+#ifdef _WIN32
+	{
+		char err[DRAW_ERR_MAX], *buf;
+		size_t len;
+
+		if (draw_read_file(src->path, FONT_FILE_MAX, &buf, &len, err) || !buf)
+			return -1;
+		if (FT_New_Memory_Face(lib, (const FT_Byte *)buf, (FT_Long)len, 0,
+		                       ft)) {
+			free(buf);
+			return -1;
+		}
+		*own = buf;
+		return 0;
+	}
+#else
+	return FT_New_Face(lib, src->path, 0, ft) ? -1 : 0;
+#endif
+}
+
+static void face_done(FT_Face ft, void *own) {
+	FT_Done_Face(ft);
+	free(own);
+}
+
+static void add_face(struct tdraw_font *f, const struct source *src, int size) {
 	struct face *fc = &f->face[f->nface];
 	FT_Face ft;
+	void *own;
 	int scale = 0, ok;
 
-	if (FT_New_Face(f->lib, path, 0, &ft))
+	if (face_new(f->lib, src, &ft, &own))
 		return;
 	if (!FT_IS_SCALABLE(ft))
 		ok = (scale = bitmap_fit(ft, size)) > 0;
@@ -226,10 +267,11 @@ static void add_face(struct tdraw_font *f, const char *path, int size) {
 	else
 		ok = vector_fit(ft, f->ascent, f->height - f->ascent, f->cell) > 0;
 	if (!ok) {
-		FT_Done_Face(ft);
+		face_done(ft, own);
 		return;
 	}
 	fc->ft = ft;
+	fc->own = own;
 	fc->scale = scale;
 	fc->load = scale
 	               ? FT_LOAD_RENDER | FT_LOAD_TARGET_MONO
@@ -248,26 +290,28 @@ static void add_face(struct tdraw_font *f, const char *path, int size) {
 	f->nface++;
 }
 
-static struct tdraw_font *font_open_at(const char *sysdir, const char *usrdir,
-                                       const char *use, int size,
-                                       const char **errp) {
-	static _Thread_local char err[DRAW_ERR_MAX];
-	font_path *path = NULL;
-	struct tdraw_font *f = NULL;
-	int n = 0;
-
-	*errp = err;
-	if (!name_ok(use) || size < 1 || size > TDRAW_FONT_SIZE_MAX) {
+static int size_ok(const char *use, int named, int size, char *err) {
+	if (named && !name_ok(use)) {
 		snprintf(err, DRAW_ERR_MAX,
 		         "a use of [A-Za-z0-9_.-] and a size of 1 to %d pixels",
 		         TDRAW_FONT_SIZE_MAX);
-		return NULL;
+		return 0;
 	}
-	if (!(path = malloc(FACES_MAX * sizeof(*path))) ||
-	    !(f = calloc(1, sizeof(*f))))
+	if (size < 1 || size > TDRAW_FONT_SIZE_MAX) {
+		snprintf(err, DRAW_ERR_MAX, "%sa size of 1 to %d pixels",
+		         named ? "a use of [A-Za-z0-9_.-] and " : "",
+		         TDRAW_FONT_SIZE_MAX);
+		return 0;
+	}
+	return 1;
+}
+
+static struct tdraw_font *font_from(const struct source *src, int n,
+                                    const char *use, int size, char *err) {
+	struct tdraw_font *f = calloc(1, sizeof(*f));
+
+	if (!f)
 		goto nomem;
-	if (fonts_list(sysdir, usrdir, use, path, &n, err))
-		goto fail;
 	if (FT_Init_FreeType(&f->lib)) {
 		f->lib = NULL;
 		goto nomem;
@@ -275,19 +319,45 @@ static struct tdraw_font *font_open_at(const char *sysdir, const char *usrdir,
 	if (!(f->cache = pixman_glyph_cache_create()))
 		goto nomem;
 	for (int i = 0; i < n; i++)
-		add_face(f, path[i], size);
+		add_face(f, &src[i], size);
 	if (!f->nface) {
-		snprintf(err, DRAW_ERR_MAX, "no font for %s fits %d pixels", use, size);
-		goto fail;
+		snprintf(err, DRAW_ERR_MAX, "no font for %s fits %d pixels",
+		         use ? use : "the faces given", size);
+		tdraw_font_free(f);
+		return NULL;
 	}
-	free(path);
 	return f;
 nomem:
 	snprintf(err, DRAW_ERR_MAX, "out of memory");
-fail:
-	free(path);
 	tdraw_font_free(f);
 	return NULL;
+}
+
+static struct tdraw_font *font_open_at(const char *sysdir, const char *usrdir,
+                                       const char *use, int size,
+                                       const char **errp) {
+	static _Thread_local char err[DRAW_ERR_MAX];
+	struct source src[FACES_MAX];
+	font_path *path = NULL;
+	struct tdraw_font *f;
+	int n = 0;
+
+	*errp = err;
+	if (!size_ok(use, 1, size, err))
+		return NULL;
+	if (!(path = malloc(FACES_MAX * sizeof(*path)))) {
+		snprintf(err, DRAW_ERR_MAX, "out of memory");
+		return NULL;
+	}
+	if (fonts_list(sysdir, usrdir, use, path, &n, err)) {
+		free(path);
+		return NULL;
+	}
+	for (int i = 0; i < n; i++)
+		src[i] = (struct source){path[i], NULL, 0};
+	f = font_from(src, n, use, size, err);
+	free(path);
+	return f;
 }
 
 static int exact_at(FT_Face *ft, int n, int size) {
@@ -310,15 +380,12 @@ static int font_exact_at(const char *sysdir, const char *usrdir,
 	font_path *path = NULL;
 	FT_Library lib = NULL;
 	FT_Face ft[FACES_MAX];
+	void *own[FACES_MAX];
 	int n = 0, m = 0, r = 0;
 
 	*errp = err;
-	if (!name_ok(use) || size < 1 || size > TDRAW_FONT_SIZE_MAX) {
-		snprintf(err, DRAW_ERR_MAX,
-		         "a use of [A-Za-z0-9_.-] and a size of 1 to %d pixels",
-		         TDRAW_FONT_SIZE_MAX);
+	if (!size_ok(use, 1, size, err))
 		return TDRAW_USAGE;
-	}
 	if (!(path = malloc(FACES_MAX * sizeof(*path))) || FT_Init_FreeType(&lib)) {
 		free(path);
 		snprintf(err, DRAW_ERR_MAX, "out of memory");
@@ -328,14 +395,17 @@ static int font_exact_at(const char *sysdir, const char *usrdir,
 		r = TDRAW_USAGE;
 		goto out;
 	}
-	for (int i = 0; i < n; i++)
-		if (!FT_New_Face(lib, path[i], 0, &ft[m]))
+	for (int i = 0; i < n; i++) {
+		struct source src = {path[i], NULL, 0};
+
+		if (!face_new(lib, &src, &ft[m], &own[m]))
 			m++;
+	}
 	for (int s = size; s > 0 && !r; s--)
 		if (exact_at(ft, m, s))
 			r = s;
 	for (int i = 0; i < m; i++)
-		FT_Done_Face(ft[i]);
+		face_done(ft[i], own[i]);
 out:
 	FT_Done_FreeType(lib);
 	free(path);
@@ -346,7 +416,7 @@ TDRAW_API int tdraw_font_exact(const char *use, int size, const char **err) {
 	char usr[4096];
 	const char *ignored;
 
-	return font_exact_at(TDRAW_CONF_DIR,
+	return font_exact_at(DRAW_SYS_DIR,
 	                     draw_user_dir(usr, sizeof(usr)) ? NULL : usr, use,
 	                     size, err ? err : &ignored);
 }
@@ -356,9 +426,34 @@ TDRAW_API struct tdraw_font *tdraw_font_open(const char *use, int size,
 	char usr[4096];
 	const char *ignored;
 
-	return font_open_at(TDRAW_CONF_DIR,
+	return font_open_at(DRAW_SYS_DIR,
 	                    draw_user_dir(usr, sizeof(usr)) ? NULL : usr, use, size,
 	                    err ? err : &ignored);
+}
+
+TDRAW_API struct tdraw_font *tdraw_font_mem(const struct tdraw_font_face *faces,
+                                            int n, int size,
+                                            const char **errp) {
+	static _Thread_local char err[DRAW_ERR_MAX];
+	struct source src[FACES_MAX];
+	const char *ignored;
+
+	*(errp ? errp : &ignored) = err;
+	if (!size_ok(NULL, 0, size, err))
+		return NULL;
+	if (!faces || n < 1 || n > FACES_MAX) {
+		snprintf(err, DRAW_ERR_MAX, "1 to %d faces", FACES_MAX);
+		return NULL;
+	}
+	for (int i = 0; i < n; i++) {
+		if (!faces[i].data || !faces[i].len || faces[i].len > FONT_FILE_MAX) {
+			snprintf(err, DRAW_ERR_MAX, "face %d: no data, or more than %u MiB",
+			         i, FONT_FILE_MAX >> 20);
+			return NULL;
+		}
+		src[i] = (struct source){NULL, faces[i].data, faces[i].len};
+	}
+	return font_from(src, n, NULL, size, err);
 }
 
 TDRAW_API void tdraw_font_free(struct tdraw_font *f) {
@@ -369,7 +464,7 @@ TDRAW_API void tdraw_font_free(struct tdraw_font *f) {
 	if (f->cache)
 		pixman_glyph_cache_destroy(f->cache);
 	for (int i = 0; i < f->nface; i++)
-		FT_Done_Face(f->face[i].ft);
+		face_done(f->face[i].ft, f->face[i].own);
 	if (f->lib)
 		FT_Done_FreeType(f->lib);
 	free(f->run);

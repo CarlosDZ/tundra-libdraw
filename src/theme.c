@@ -4,15 +4,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/inotify.h>
 #include <tundra/conf.h>
 #include <tundra/draw.h>
 #include <unistd.h>
+
+#ifndef _WIN32
+#include <sys/inotify.h>
 
 #define DIR_MASK                                                               \
 	(IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE | IN_DELETE |    \
 	 IN_DELETE_SELF | IN_MOVE_SELF)
 #define PARENT_MASK (IN_CREATE | IN_MOVED_TO | IN_ONLYDIR)
+#endif
 
 struct color {
 	char name[TCONF_NAME_MAX];
@@ -131,6 +134,13 @@ static void watch_init(struct watch *w, const char *dir) {
 	w->wd = w->pwd = -1;
 }
 
+#ifdef _WIN32
+static int watch_start(void) { return -1; }
+static void rewatch(struct tdraw_theme *t) { (void)t; }
+static void drain(struct tdraw_theme *t) { (void)t; }
+#else
+static int watch_start(void) { return inotify_init1(IN_NONBLOCK | IN_CLOEXEC); }
+
 static int watch_above(struct tdraw_theme *t, struct watch *w) {
 	char *slash;
 
@@ -199,6 +209,7 @@ static void drain(struct tdraw_theme *t) {
 		}
 	}
 }
+#endif
 
 static struct tdraw_theme *theme_open_at(const char *sysdir,
                                          const char *usrdir) {
@@ -206,8 +217,9 @@ static struct tdraw_theme *theme_open_at(const char *sysdir,
 
 	if (!t)
 		return NULL;
-	t->fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-	watch_init(&t->w[t->nw++], sysdir);
+	t->fd = watch_start();
+	if (sysdir)
+		watch_init(&t->w[t->nw++], sysdir);
 	if (usrdir)
 		watch_init(&t->w[t->nw++], usrdir);
 	rewatch(t);
@@ -217,7 +229,7 @@ static struct tdraw_theme *theme_open_at(const char *sysdir,
 TDRAW_API struct tdraw_theme *tdraw_theme_open(void) {
 	char usr[4096];
 
-	return theme_open_at(TDRAW_CONF_DIR,
+	return theme_open_at(DRAW_SYS_DIR,
 	                     draw_user_dir(usr, sizeof(usr)) ? NULL : usr);
 }
 
@@ -256,7 +268,7 @@ TDRAW_API int tdraw_theme_load(struct tdraw_theme *t, const char **errp) {
 		}
 		if (!text)
 			continue;
-		snprintf(where, sizeof(where), "%s/theme", t->w[i].dir);
+		snprintf(where, sizeof(where), "%s%ctheme", t->w[i].dir, DRAW_SEP);
 		r = theme_parse(where, text, len, c, &n, err);
 		free(text);
 		if (r) {
