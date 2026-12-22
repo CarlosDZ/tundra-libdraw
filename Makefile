@@ -57,7 +57,8 @@ clean:
 	rm -rf $(BUILD)
 
 TEST_BUILD = $(BUILD)/test
-UNIT_FLAGS = -g -fsanitize=address,undefined -fno-omit-frame-pointer
+UNIT_FLAGS = -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+             -fno-omit-frame-pointer
 UNIT_TESTS = $(patsubst tests/unit/%.c,$(TEST_BUILD)/unit/%,$(wildcard tests/unit/*.c))
 TEST_FONT_DIR ?= /usr/share/fonts/TTF
 
